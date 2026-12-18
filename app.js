@@ -60,7 +60,7 @@ function pose(){
 }
 function arrive(){
  walking=false;current=target;held=null;face=1
- pose();status();tone(current)
+ pose();status();tone(current);visit(current%5)
  hud.hidden=true;intro.hidden=current!==0
  if(current)completed.has(current)?reveal():mission()
 }
@@ -73,6 +73,7 @@ function tick(now){
  pose();frame=requestAnimationFrame(tick)
 }
 function travel(n){
+ stopDash();hideGuest()
  cancelAnimationFrame(frame)
  target=Math.min(5,Math.max(0,n))
  panel.hidden=true;intro.hidden=true;hud.hidden=false
@@ -100,7 +101,7 @@ function hop(){
  leap=player.animate([{translate:'0 0'},{translate:'0 -75px',offset:.43},{translate:'0 -78px',offset:.51},{translate:'0 0'}],{duration:510,easing:'ease-in-out'})
  leap.onfinish=()=>leap=0
 }
-player.onclick=jumpBtn.onclick=hop
+player.onclick=jumpBtn.onclick=()=>racing?dashJump():hop
 resumeBtn.onclick=()=>travel(target)
 prev.onclick=()=>move(-1);next.onclick=()=>move(1)
 document.querySelector('#close').onclick=()=>{panel.hidden=true;pause()}
@@ -109,6 +110,7 @@ document.addEventListener('click',e=>{
  if(btn)travel(+btn.dataset.go)
 })
 document.onkeydown=e=>{
+ if(racing){if(e.key==="Escape")exitDash();else if(["Space","ArrowUp"].includes(e.code)){e.preventDefault();if(!e.repeat)dashJump()}return}
  if(e.altKey||e.ctrlKey||e.metaKey)return
  if(['ArrowLeft','ArrowRight','a','d'].includes(e.key)){
  e.preventDefault()
@@ -131,6 +133,7 @@ document.onkeyup=e=>{
 let start
 world.onpointerdown=e=>{start=e.clientX;world.setPointerCapture(e.pointerId)}
 world.onpointerup=e=>{
+ if(racing)return dashJump()
  const d=e.clientX-start
  if(Math.abs(d)>40)move(d<0?1:-1)
  else if(e.offsetY>world.clientHeight*.78)move(e.clientX<player.offsetLeft?-1:1)
@@ -140,9 +143,18 @@ world.style.cursor='pointer'
 window.addEventListener('resize',pose)
 pose();status()
 
-const titles=['','Time machine meltdown','The solo developer','Bug bounty','One move to win','Inbox landing']
+const titles=['','Time machine meltdown','The solo developer','Bug bounty','Beat the office bot','Inbox landing']
 const button=(label,action)=>`<button class="choice" data-action="${action}">${label}</button>`
+function shuffle(items){
+ for(let i=items.length-1;i>0;i--){
+ const j=Math.floor(Math.random()*(i+1))
+ ;[items[i],items[j]]=[items[j],items[i]]
+ }
+ return items
+}
 let order,bugs,attempts
+const milestones=['Study computer applications at Calicut','Build the Yohire job platform','Take a contract at Bytedocker','Join Libre Wireless Technologies']
+const clues=['Start where I learned the fundamentals.','I helped people find jobs before taking a contract.','Next came a short contract in Bengaluru.','My latest stop involves connected speakers.']
 function show(html){
  panel.hidden=false;hud.hidden=true
  content.innerHTML=html
@@ -154,10 +166,10 @@ function show(html){
 function mission(){
  order=0;bugs=new Set();attempts=0
  const games=['',
- `<p>My CV fell into a time machine. Tap the milestones from earliest to latest.</p><div class="choices">${['2024 · Yohire','2020 · BCA','Mar 2025 · Bytedocker','Jun 2025 · Libre Wireless'].map((v,i)=>button(v,[1,0,2,3][i])).join('')}</div>`,
+ `<p>My CV fell into a time machine. Tap the milestones from earliest to latest.</p><div class="choices">${shuffle([0,1,2,3]).map(i=>button(milestones[i],i)).join('')}</div>`,
  `<p>Which of these did I build as the only app developer?</p><div class="choices">${['A menu app for a local café','An MP project for Motorola','A booking app for a neighbourhood gym'].map((v,i)=>button(v,i)).join('')}</div>`,
- `<p>Three bugs made it to production. Catch all three before anyone calls them features.</p><div class="board bugs">${Array.from('☕🐛💾🔧📱🐛🐛☕💻',(v,i)=>button(v,i)).join('')}</div>`,
- `<p>You’re X. Finish this game in one move and save me from another meeting.</p><div class="board">${[...'XX OO   X'].map((v,i)=>v===' '?button('·',i):'<div>'+v+'</div>').join('')}</div>`,
+ `<p>Three bugs made it to production. Each catch makes the others scatter. Find all three before QA gets back.</p><div class="board bugs">${shuffle(Array.from('☕🐛💾🔧📱🐛🐛☕💻')).map((v,i)=>button(v,i)).join('')}</div>`,
+ `<p>You’re X. Get three in a row against my office bot. A draw counts too.</p><div class="board grid">${Array.from({length:9},(_,i)=>button('·',i)).join('')}</div>`,
  `<p>Land the paper plane in the green zone to unlock my contact card. No actual email will be sent.</p><div id="runway"><div></div><em>➤</em></div>${button('Land it!','land')}`]
  show(`<small>MISSION 0${current} / 05 · ${names[current]}</small><h2>${titles[current]}</h2>${games[current]}<div id="feedback" role="status"></div>${button('Skip to '+names[current].toLowerCase()+' ↓','skip')}`)
  if(current===5&&reduce.matches){
@@ -170,7 +182,7 @@ function reveal(message=''){
  show(`<small>${completed.has(current)?'★ MISSION COMPLETE':'PORTFOLIO'} · ${completed.size}/5</small>`+
  (message?`<div class="reward" role="status">${message}</div>`:'')+
  (completed.size===5?'<h3>🏆 All five missions cleared. You’re hired as my recruiter!</h3>':'')+
- pages[current]+`<div><button class="yellow" data-go="${(current+1)%6}">${current===5?'Back home':names[current]+' →'}</button> ${button('Replay mission','replay')}</div>`)
+ pages[current]+`<button class="arcade" data-run>⚡ Play Bug Dash</button>`+`<div><button class="yellow" data-go="${(current+1)%6}">${current===5?'Back home':names[current]+' →'}</button> ${button('Replay mission','replay')}</div>`)
 }
 function finish(msg){
  completed.add(current);status();tone(9);reveal(msg)
@@ -184,8 +196,8 @@ content.onclick=e=>{
  if(action==='replay')return mission()
  switch(current){
  case 1:
- if(n!==order)return hint('Temporal paradox! Look for the earliest remaining year.')
- btn.disabled=true;btn.textContent='✓ '+btn.textContent;tone(++order)
+ if(n!==order)return hint('Time loop! '+clues[order])
+ btn.disabled=true;btn.textContent=(order+1)+' · '+btn.textContent;btn.parentElement.insertBefore(btn,btn.parentElement.children[order]);tone(++order)
  content.querySelector('#feedback').textContent=order+'/4 restored'
  if(order===4)finish('Timeline restored. My degree is safely back before my first job.')
  break
@@ -193,15 +205,30 @@ content.onclick=e=>{
  finish((n===1?'You got it!':n===0?'The café only got my coffee order.':'My gym attendance is still in beta.')+' It was Motorola! I was the solo app developer for Moto Sound Flow.')
  break
  case 3:
- if(![1,5,6].includes(n))return hint(btn.textContent==='☕'?'Careful. That’s the power supply.':'That one passed QA.')
+ if(btn.textContent!=='🐛')return hint(btn.textContent==='☕'?'Careful. That’s the power supply.':'That one passed QA.')
  bugs.add(n);btn.textContent='✓';btn.disabled=true;tone(bugs.size)
+ const loose=[...content.querySelectorAll('.bugs button:enabled')]
+ const icons=shuffle(loose.map(el=>el.textContent))
+ loose.forEach((el,i)=>el.textContent=icons[i])
  content.querySelector('#feedback').textContent=bugs.size+'/3 squashed'
  if(bugs.size===3)finish('Zero bugs left. Please take a screenshot. This rarely lasts.')
  break
- case 4:
- if(n===2)finish('X X X across the top. My tic-tac-toe app would like a rematch.')
- else{btn.disabled=true;btn.textContent='×';hint('Try the top row. O is already celebrating.')}
+ case 4:{
+ const cells=[...content.querySelectorAll('.grid button')]
+ const lines=['012','345','678','036','147','258','048','246']
+ const wins=mark=>lines.some(l=>[...l].every(i=>cells[i].textContent===mark))
+ btn.textContent='X';btn.disabled=true;tone(4)
+ if(wins('X'))return finish('You beat the bot. It’s blaming the Wi-Fi.')
+ const free=shuffle(cells.filter(c=>!c.disabled))
+ if(!free.length)return finish('A draw! The bot has requested a performance review.')
+ const bot=free.find(c=>{c.textContent='O';const win=wins('O');c.textContent='·';return win})||free[0]
+ bot.textContent='O';bot.disabled=true
+ if(wins('O')){
+ cells.forEach(c=>c.disabled=true)
+ content.querySelector('#feedback').innerHTML='The bot wins this round. '+button('Rematch','replay')
+ }else hint('Your turn. The bot is typing…')
  break
+ }
  case 5:
  if(action==='land'){
  const lane=content.querySelector('#runway').getBoundingClientRect(),plane=content.querySelector('em').getBoundingClientRect()
